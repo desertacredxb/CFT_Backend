@@ -9,10 +9,12 @@ const {
 } = require("../controller/leadController");
 
 const newLead = require("../models/Lead.Model");
+const { recordLead } = require("../services/metaLeadQueue");
 
 // Proxy endpoint to handle third-party registration securely without CORS issues
 router.post("/register-user", async (req, res) => {
   try {
+    const { meta, ...registration } = req.body;
     const response = await fetch(
       "https://v2.mastertrader.co.in/api/apiUserRegister",
       {
@@ -22,11 +24,14 @@ router.post("/register-user", async (req, res) => {
           "x-api-key":
             process.env.MT_AUTH_KEY || "X9dPa4Lm7QvR2nHt8YsK5cZw1FuJ6eGb",
         },
-        body: JSON.stringify(req.body),
+        body: JSON.stringify(registration),
       },
     );
 
     const data = await response.json();
+    if (response.ok && meta) {
+      await recordLead(req, { phone: registration.phone || registration.mobile, email: registration.email });
+    }
     return res.status(response.status).json(data);
   } catch (error) {
     console.error("Error proxying to 3rd party API:", error);

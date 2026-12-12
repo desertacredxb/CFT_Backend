@@ -10,17 +10,17 @@ receipt.index({ mode: 1, status: 1, availableAt: 1 });
 const Queue = mongoose.model("MetaLeadReceipt", receipt);
 const modeOf = config => config.testCode ? "test:" + config.testCode : "live";
 
-// One receipt per captured lead, including concurrent submissions or retries with a new UUID.
-async function recordLead(req, source, identity) {
+// Deduplicate delivery attempts for one submission, including receipts created by earlier releases.
+async function recordLead(req, identity) {
   try {
     const config = settings();
     const event = leadEvent(req, identity, config);
     if (!event) return;
     const mode = modeOf(config);
     const expiresAt = new Date(Date.now() + 7 * 86400000);
-    const id = hash([mode, source, identity.key].join("|"));
-    const item = await Queue.findOneAndUpdate({ _id: id }, { $setOnInsert: {
-      eventId: event.event_id, event, mode, expiresAt, status: "pending", attempts: 0, availableAt: new Date(),
+    const id = hash([mode, event.event_id].join("|"));
+    const item = await Queue.findOneAndUpdate({ mode, eventId: event.event_id }, { $setOnInsert: {
+      _id: id, event, expiresAt, status: "pending", attempts: 0, availableAt: new Date(),
     } }, { upsert: true, new: true, projection: { eventId: 1 }, maxTimeMS: 750, timeoutMS: 1000 }).lean();
     if (item.eventId === event.event_id) return item.eventId;
   } catch {

@@ -4,16 +4,6 @@ const { isIP } = require("node:net");
 const GRAPH_VERSION = "v27.0";
 const PIXEL = "1154743300484855";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const publicPaths = new Set([
-  "/", "/contact", "/about", "/blogs", "/category/dabba-trading/", "/disclaimer",
-  "/features", "/knowledge", "/knowledge/commodity-trading", "/knowledge/equity-trading",
-  "/knowledge/future-options", "/knowledge/intraday-trading", "/knowledge/margin-trading",
-  "/knowledge/trading", "/lead-form", "/market-ai", "/markets", "/markets/comex",
-  "/markets/crypto", "/markets/forex", "/markets/mcx", "/markets/nse-f-o",
-  "/markets/us-stocks-indices", "/privacy-policy", "/products", "/products/comex",
-  "/products/forex", "/products/cfd-instrument", "/products/commodity", "/products/indexes",
-  "/products/stocks", "/signup", "/terms-conditions"
-]);
 const hash = value => createHash("sha256").update(value).digest("hex");
 
 function testSiteOrigin(env = process.env) {
@@ -32,7 +22,7 @@ function settings(env = process.env) {
 
 function submittedId(req) {
   const meta = req.body.meta;
-  return meta?.consent === true && typeof meta.event_id === "string" && uuid.test(meta.event_id) ? meta.event_id : undefined;
+  return typeof meta?.event_id === "string" && uuid.test(meta.event_id) ? meta.event_id : undefined;
 }
 
 function leadEvent(req, identity, config, now = Date.now()) {
@@ -43,7 +33,7 @@ function leadEvent(req, identity, config, now = Date.now()) {
   let source;
   try { source = new URL(meta.source); } catch { return; }
   if (source.origin !== config.origin || req.headers.origin !== source.origin ||
-      source.username || source.password || !publicPaths.has(source.pathname.replace(/\/$/, "").toLowerCase() || "/")) return;
+      source.username || source.password) return;
   const user = {};
   // Render fronts inbound web traffic with Cloudflare. On other hosts use the peer address.
   const cf = req.headers["cf-connecting-ip"];

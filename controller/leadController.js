@@ -55,10 +55,10 @@ exports.createLead = async (req, res) => {
     const existingLead = await findDuplicateLead(leadPhone, leadEmail);
 
     const submissionId = submittedId(req);
-    const identity = { key: leadPhone, phone: leadPhone, email: leadEmail };
+    const identity = { phone: leadPhone, email: leadEmail };
     if (existingLead) {
       if (submissionId && existingLead.metaSubmissionId === submissionId && existingLead.phone === leadPhone) {
-        const metaLeadId = await recordLead(req, "signup-enquiry", identity);
+        const metaLeadId = await recordLead(req, identity);
         return res.status(200).json({ success: true, message: "Lead already received", metaLeadId });
       }
       return res.status(409).json(duplicateLeadResponse(existingLead, leadPhone));
@@ -76,7 +76,7 @@ exports.createLead = async (req, res) => {
     });
 
     await newLead.save();
-    const metaLeadId = await recordLead(req, "signup-enquiry", identity);
+    const metaLeadId = await recordLead(req, identity);
 
     return res.status(201).json({
       success: true,
