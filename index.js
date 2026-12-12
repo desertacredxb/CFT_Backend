@@ -16,6 +16,9 @@ const marketAIRoutes = require("./routes/marketAI.routes");
 
 require("dotenv").config();
 
+const { testSiteOrigin } = require("./services/metaConversions");
+const { startMetaWorker } = require("./services/metaLeadQueue");
+
 const app = express();
 
 app.use(express.json());
@@ -25,6 +28,7 @@ app.use(
       "http://localhost:5173",
       "https://v2.mastertrader.co.in",
       "https://www.mastertrader.co.in",
+      ...(testSiteOrigin() ? [testSiteOrigin()] : []),
     ],
     credentials: true,
   }),
@@ -47,6 +51,7 @@ const PORT = process.env.PORT || 8000;
 // Start server ONLY AFTER MongoDB connects
 connect()
   .then(() => {
+    startMetaWorker();
     app.listen(PORT, () => {
       console.log(`🚀 Server listening on port ${PORT}`);
     });

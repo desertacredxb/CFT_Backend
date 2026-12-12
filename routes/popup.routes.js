@@ -1,3 +1,5 @@
+const { submittedId } = require("../services/metaConversions");
+const { recordLead } = require("../services/metaLeadQueue");
 const express = require("express");
 const router = express.Router();
 const Lead = require("../models/Lead");
@@ -153,8 +155,9 @@ router.post("/direct", async (req, res) => {
   }
 
   try {
-    let lead = await Lead.findOne({ email });
+    let lead = await Lead.findOne({ email }).select("+metaSubmissionId");
 
+    const newEnquiry = !lead || !lead.isVerified;
     if (lead) {
       lead.fullName = fullName;
       lead.phone = phone;
@@ -165,6 +168,7 @@ router.post("/direct", async (req, res) => {
       lead = new Lead({ fullName, phone, city, email, marketSegment: marketSegment || "", isVerified: true });
     }
 
+    if (newEnquiry) lead.metaSubmissionId = submittedId(req);
     await lead.save();
     await sendWhatsAppMessage(phone);
 
@@ -189,7 +193,11 @@ router.post("/direct", async (req, res) => {
       `,
     });
 
+    const metaLeadId = lead.metaSubmissionId && lead.metaSubmissionId === submittedId(req) ? await recordLead(req, "direct-enquiry", {
+      key: email.trim().toLowerCase(), phone, email,
+    }) : undefined;
     res.status(201).json({
+      metaLeadId,
       message: "Your request has been received. We'll contact you shortly.",
     });
   } catch (error) {
