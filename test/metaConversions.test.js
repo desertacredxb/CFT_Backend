@@ -7,28 +7,28 @@ const mongoose = require("mongoose");
 
 const cfg = { origin: "https://www.mastertrader.co.in", token: "local-test-placeholder", testCode: "TEST00000", hashedPII: false };
 const source = "https://www.mastertrader.co.in";
-const identity = { key: "synthetic", phone: "+919876543210", email: " Test@example.invalid " };
+const identity = { phone: "+919876543210", email: " Test@example.invalid " };
 const req = () => ({
-  body: { meta: { event_id: randomUUID(), source: source + "/signup?email=private", consent: true,
+  body: { meta: { event_id: randomUUID(), source: source + "/campaign/new?utm_source=meta&other=private&fbclid=abcdef#private",
     fbp: "fb.1.1700000000000.1234", fbc: "fb.1.1700000000000.abcdef" } },
-  ip: "192.0.2.4", headers: { origin: source, "user-agent": "synthetic client" },
+  ip: "192.0.2.4", headers: { origin: source, referer: "https://other.example/ad?private=1#fragment", "user-agent": "synthetic client" },
 });
 
-test("a successful public enquiry has the same UUID and a query-free source", () => {
+test("any site path accepts tracking parameters and strips its query and fragment without a checkbox", () => {
   const r = req();
   const e = leadEvent(r, identity, cfg, 1700000000123);
   assert.equal(e.event_id, r.body.meta.event_id);
   assert.equal(e.event_name, "Lead");
   assert.equal(e.event_time, 1700000000);
-  assert.equal(e.event_source_url, source + "/signup");
+  assert.equal(e.event_source_url, source + "/campaign/new");
   assert.deepEqual(e.user_data, { client_ip_address: r.ip, client_user_agent: "synthetic client",
     fbp: r.body.meta.fbp, fbc: r.body.meta.fbc });
   assert.equal(e.custom_data, undefined);
 });
-test("opt-out, invalid UUIDs, private paths, demo accounts and unrelated origins are excluded", () => {
+test("invalid UUIDs, demo events, and unrelated origins are excluded", () => {
   for (const change of [
-    r => r.body.meta.consent = false, r => r.body.meta.event_id = "bad",
-    r => r.body.meta.source = source + "/clients/alex", r => r.headers.origin = "https://example.org",
+    r => delete r.body.meta, r => r.body.meta.event_id = "bad",
+    r => r.body.meta.source = "https://other.example/signup", r => r.headers.origin = "https://example.org",
     r => r.body.accountType = "virtual", r => r.body.isDemo = true,
   ]) {
     const r = req(); change(r); assert.equal(leadEvent(r, identity, cfg), undefined);
@@ -78,9 +78,14 @@ test("Mongo receipts, concurrent submissions, bounded retry and test/live isolat
   await mongoose.connect(`mongodb://127.0.0.1:${port}/meta_test_${randomUUID().replaceAll("-", "")}`, { serverSelectionTimeoutMS: 2500 });
   try {
     const queue = mongoose.model("MetaLeadReceipt"); await queue.init();
-    const r = req(); const r2 = req();
-    const receipts = await Promise.all([r,r,r2].map(value => recordLead(value, "signup-enquiry", identity)));
+    const r = req();
+    const receipts = await Promise.all([r,r,r].map(value => recordLead(value, identity)));
     assert.equal(await queue.countDocuments(), 1);
+    const legacy = req();
+    await queue.create({ _id: "legacy-key", mode: "test:TEST00000", eventId: legacy.body.meta.event_id, status: "sent" });
+    assert.equal(await recordLead(legacy, identity), legacy.body.meta.event_id);
+    assert.equal(await queue.countDocuments({eventId: legacy.body.meta.event_id}), 1);
+    await queue.deleteOne({_id: "legacy-key"});
     const winner = await queue.findOne().lean();
     assert.ok(receipts.includes(winner.eventId));
     let calls = 0;
@@ -94,7 +99,8 @@ test("Mongo receipts, concurrent submissions, bounded retry and test/live isolat
     assert.equal(await deliverNext(), false);
     let row = await queue.findOne().lean(); assert.equal(row.status, "failed"); assert.equal(row.event, undefined);
     const next = req();
-    await recordLead(next, "direct-enquiry", { ...identity, key: "second" });
+    assert.equal(await recordLead(next, identity), next.body.meta.event_id);
+    assert.equal(await queue.countDocuments(), 2);
     global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ events_received: 1 }) });
     await deliverNext();
     row = await queue.findOne({ eventId: next.body.meta.event_id }).lean();
