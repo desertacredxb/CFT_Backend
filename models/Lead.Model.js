@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 
 const leadSchema = new mongoose.Schema({
+  metaSubmissionId: { type: String, select: false },
   fullName: { type: String, required: true },
   phone: { type: String, required: true },
   city: { type: String },

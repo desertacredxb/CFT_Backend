@@ -1,3 +1,5 @@
+const { submittedId } = require("../services/metaConversions");
+const { recordLead } = require("../services/metaLeadQueue");
 const newLeads = require("../models/Lead.Model");
 
 // Same mobile number or email = same lead. Email only counts when it is filled,
@@ -8,7 +10,7 @@ const findDuplicateLead = async (leadPhone, leadEmail) => {
     duplicateFilters.push({ email: leadEmail });
   }
 
-  return newLeads.findOne({ $or: duplicateFilters });
+  return newLeads.findOne({ $or: duplicateFilters }).select("+metaSubmissionId");
 };
 
 const duplicateLeadResponse = (existingLead, leadPhone) => {
@@ -52,11 +54,18 @@ exports.createLead = async (req, res) => {
     // Reject a second lead for the same mobile number or email
     const existingLead = await findDuplicateLead(leadPhone, leadEmail);
 
+    const submissionId = submittedId(req);
+    const identity = { key: leadPhone, phone: leadPhone, email: leadEmail };
     if (existingLead) {
+      if (submissionId && existingLead.metaSubmissionId === submissionId && existingLead.phone === leadPhone) {
+        const metaLeadId = await recordLead(req, "signup-enquiry", identity);
+        return res.status(200).json({ success: true, message: "Lead already received", metaLeadId });
+      }
       return res.status(409).json(duplicateLeadResponse(existingLead, leadPhone));
     }
 
     const newLead = new newLeads({
+      metaSubmissionId: submissionId,
       fullName: fullName || name,
       phone: leadPhone,
       email: leadEmail,
@@ -67,11 +76,13 @@ exports.createLead = async (req, res) => {
     });
 
     await newLead.save();
+    const metaLeadId = await recordLead(req, "signup-enquiry", identity);
 
     return res.status(201).json({
       success: true,
       message: "Lead created successfully",
-      data: newLead,
+      data: newLead.toObject({ transform: (_, data) => { delete data.metaSubmissionId; return data; } }),
+      metaLeadId,
     });
   } catch (error) {
     console.error("Error creating lead in DB:", error);
